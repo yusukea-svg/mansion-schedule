@@ -183,6 +183,9 @@ svg text.val{fill:var(--fg);font-size:10px}
 .rvtbl tr.pre td{color:var(--muted)}
 .rvtbl tr.future td.act{background:transparent}
 .rvtbl tr.last td{border-bottom:2px solid var(--accent)}
+.rvtbl td.act.set input{background:var(--accent-soft);font-weight:700}
+.revbar{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:flex-end}
+.revbar .field{min-width:150px}
 </style>
 
 </head>
@@ -310,6 +313,7 @@ svg text.val{fill:var(--fg);font-size:10px}
           <span><i style="background:var(--accent)"></i>月間契約（実績）</span>
           <span><i style="background:var(--muted);height:2px"></i>累計契約（計画・点線）</span>
           <span><i style="background:var(--accent);height:3px"></i>累計契約（実績）</span>
+          <span><i style="background:repeating-linear-gradient(90deg,var(--accent) 0 2px,transparent 2px 4px);height:2px"></i>累計契約（修正計画）</span>
         </div></div>
       <div class="scroll"><svg id="rvChart" viewBox="0 0 900 280" role="img" aria-label="月間契約と累計契約の計画と実績" style="width:100%;min-width:560px;height:auto;display:block"></svg></div>
     </section>
@@ -317,6 +321,11 @@ svg text.val{fill:var(--fg);font-size:10px}
       <div class="sechead"><h2 id="h-rvt">月次の計画と実績</h2><span class="hint">実績の欄（色付き）に毎月の数字を入力します。空欄は未入力として扱います。<button type="button" id="rvClear">実績をすべて消す</button></span></div>
       <p class="hint" style="margin:0 0 8px">差は「実績 − 計画」です。累計契約・進捗率の実績は、実績を入力した最後の月まで表示します。下の合計は、実績を入力した最後の月までの合計です。実績もこの端末のブラウザ内だけに保存されます。</p>
       <div class="scroll tall"><table id="rvTbl" class="rvtbl"></table></div>
+    </section>
+    <section class="panel" aria-labelledby="h-rev">
+      <div class="sechead"><h2 id="h-rev">計画修正</h2><span class="hint">上の実績と比較はそのまま残し、実績を入力した最後の月の翌月から先の計画を修正します。</span></div>
+      <p class="hint" style="margin:0 0 8px">契約目標と販促費は月ごとに書き換えられます（色の濃い欄が修正した月。空欄にすると当初計画に戻ります）。必要な来場・反響は、実績の契約率・反響来場率で割り戻した目安です。修正計画は上のグラフに点線で重ねて表示します。</p>
+      <div id="revBody"></div>
     </section>
   </div>
 </div>
@@ -334,12 +343,10 @@ const SAMPLE = {
     comp:"2029-02",
     handover:{start:"2029-03", end:"2029-03"}
   },
-  under:{on:true, start:"2027-01", end:"2027-03", units:10, adj:0},
+  under:{on:false, start:"2027-01", end:"2027-03", units:10, adj:0},
   sales:{adStart:"2027-04", collectStart:"2027-05", target:"2028-09", adMode:"rate", adRate:3.0, adPerUnit:200, varRate:50},
   phases:[
-    {name:"第1期", start:"2027-06", units:40, adj:0},
-    {name:"第2期", start:"2027-11", units:40, adj:0},
-    {name:"第3期", start:"2028-04", units:30, adj:0}
+    {name:"第1期", start:"2027-06", units:120, adj:0}
   ],
   scenarios:[
     {name:"悲観", firstTarget:20, firstVisitRate:25, firstYield:15, visits:35, visitRate:25, yieldRate:12, adOverride:{}},
@@ -349,6 +356,8 @@ const SAMPLE = {
   activeScenario:1,
   // 実績（月次の振り返り）。年月ごとに 反響・来場・契約・販促費・メモ
   actuals:{},
+  // 計画修正（振り返り画面）。修正後の完売目標と、月ごとの契約目標・販促費
+  revision:{target:"",c:{},promo:{}},
   // 固定費の内訳（固定費に対する割合）。timing は計上の時期
   fixedItems:[
     {name:"モデルルーム建設・設営", share:35, timing:"precol", start:"", end:""},
@@ -389,6 +398,8 @@ function normalize(o){
   if(o.schedule.build) o.schedule.comp=validYm(o.schedule.build.end)? o.schedule.build.end : "";
   ["land","design","build"].forEach(k=>{ delete o.schedule[k]; delete o.visible[k]; });
   if(!o.actuals||typeof o.actuals!=="object"||Array.isArray(o.actuals)) o.actuals={};
+  if(!o.revision||typeof o.revision!=="object") o.revision={target:"",c:{},promo:{}};
+  ["c","promo"].forEach(k=>{ if(!o.revision[k]||typeof o.revision[k]!=="object") o.revision[k]={}; });
   if(!Array.isArray(o.scenarios)||!o.scenarios.length||o.scenarios.some(c=>c.firstTarget==null&&c.firstRate==null)){ o.scenarios=structuredClone(SAMPLE.scenarios); o.activeScenario=1; }
   // 旧形式（第1期販売率）→ 第1期販売目標（戸）。第1期の歩留は第1期以降の値を引き継ぐ
   const p1=[...o.phases].filter(p=>validYm(p.start)).sort((a,b)=>ym2i(a.start)-ym2i(b.start))[0];
@@ -926,7 +937,8 @@ function renderReview(){
   const k=Math.min(Math.max(0,rvTab|0),S.scenarios.length-1); rvTab=k;
   document.getElementById("rvTabs").innerHTML=S.scenarios.map((c,j)=>`<button type="button" class="tab" role="tab" data-rvtab="${j}" aria-selected="${j===k}">${esc(c.name)}${j===S.activeScenario?'<span class="soon">計画画面で表示中</span>':""}</button>`).join("");
   const D=reviewData(k), tbl=document.getElementById("rvTbl");
-  if(!D){ document.getElementById("rvKpis").innerHTML='<p class="warn">販売計画の画面で、広告開始・完売目標・販売開始を入力してください。</p>'; tbl.innerHTML=""; document.getElementById("rvChart").innerHTML=""; return; }
+  if(!D){ document.getElementById("rvKpis").innerHTML='<p class="warn">販売計画の画面で、広告開始・完売目標・販売開始を入力してください。</p>'; tbl.innerHTML=""; document.getElementById("rvChart").innerHTML=""; renderRevision(null); return; }
+  renderRevision(D);
   const {R,rows,lastI}=D;
   document.getElementById("rvAsOf").textContent= lastI==null? "実績はまだ入力されていません" : `${i2lbl(lastI)}までの実績で振り返り`;
   renderReviewKpis(D); renderReviewChart(D);
@@ -980,7 +992,8 @@ function renderReviewKpis(D){
   el.innerHTML=k.map(([a,b,c])=>`<div class="kpi"><span class="k">${a}</span><span class="v">${b}</span><span class="s">${c}</span></div>`).join("");
 }
 function renderReviewChart(D){
-  const {R,rows,lastI}=D, W=900,H=280,m={l:40,r:48,t:20,b:30}, n=rows.length, iw=W-m.l-m.r, ih=H-m.t-m.b, bw=iw/n;
+  const {R,rows,lastI}=D, X=revisionData(D), i0=rows[0].i, W=900,H=280,m={l:40,r:48,t:20,b:30};
+  const n=Math.max(rows.length, X.rows.length? X.rows.at(-1).i-i0+1 : 0), iw=W-m.l-m.r, ih=H-m.t-m.b, bw=iw/n;
   const maxC=Math.max(4,...rows.map(r=>Math.max(r.pl.c,r.ac.c||0))), step=niceStep(maxC/4), topC=Math.ceil(maxC/step)*step;
   const x=j=>m.l+j*bw, yC=v=>m.t+ih-(v/topC)*ih, yS=v=>m.t+ih-(v/R.supply)*ih;
   let g="";
@@ -988,6 +1001,7 @@ function renderReviewChart(D){
   [0,.25,.5,.75,1].forEach(p=>g+=`<text x="${W-m.r+6}" y="${yS(p*R.supply)+4}">${Math.round(p*R.supply)}</text>`);
   g+=`<text x="${m.l-6}" y="${m.t-8}" text-anchor="end">月間</text><text x="${W-m.r+6}" y="${m.t-8}">累計(戸)</text>`;
   const tj=rows.findIndex(r=>r.i===R.tgtI); if(tj>=0) g+=`<line x1="${x(tj+1)}" x2="${x(tj+1)}" y1="${m.t}" y2="${m.t+ih}" stroke="var(--target)" stroke-width="1.5"/><text x="${x(tj+1)-4}" y="${m.t+10}" text-anchor="end" style="fill:var(--target)">完売目標</text>`;
+  if(X.has&&X.tgtI!==R.tgtI){ const xx=x(X.tgtI-i0+1); g+=`<line x1="${xx}" x2="${xx}" y1="${m.t+14}" y2="${m.t+ih}" stroke="var(--target)" stroke-dasharray="4 3"/><text x="${xx-4}" y="${m.t+24}" text-anchor="end" style="fill:var(--target)">修正後の目標</text>`; }
   const lj=rows.findIndex(r=>r.i===lastI); if(lj>=0) g+=`<line x1="${x(lj+1)}" x2="${x(lj+1)}" y1="${m.t}" y2="${m.t+ih}" stroke="var(--accent)" stroke-dasharray="2 3"/><text x="${x(lj+1)+4}" y="${m.t+10}">実績 ${i2short(lastI)}まで</text>`;
   rows.forEach((r,j)=>{ const w=bw*.36;
     if(r.pl.c>0) g+=`<rect x="${x(j)+bw*.12}" y="${yC(r.pl.c)}" width="${w}" height="${yC(0)-yC(r.pl.c)}" fill="var(--bar-pre)"><title>${i2lbl(r.i)} 計画 ${r.pl.c}戸</title></rect>`;
@@ -996,8 +1010,89 @@ function renderReviewChart(D){
   const up=rows.map((r,j)=>({r,j})).filter(o=>o.r.upTo);
   if(up.length){ g+=`<path d="${up.map((o,k)=>`${k?"L":"M"}${x(o.j)+bw/2},${yS(o.r.aSold)}`).join("")}" fill="none" stroke="var(--accent)" stroke-width="2.2"/>`;
     const o=up.at(-1); g+=`<circle cx="${x(o.j)+bw/2}" cy="${yS(o.r.aSold)}" r="4" fill="var(--accent)"/><text class="val" x="${x(o.j)+bw/2+6}" y="${yS(o.r.aSold)-6}">${o.r.aSold}戸</text>`; }
-  const every=Math.ceil(n/14); for(let j=0;j<n;j+=every) g+=`<text x="${x(j)+bw/2}" y="${H-m.b+16}" text-anchor="middle">${i2short(rows[j].i)}</text>`;
+  // 修正計画（実績の最後の点から点線でつなぐ）
+  if(X.has&&X.rows.length){ const st= up.length? [`M${x(up.at(-1).j)+bw/2},${yS(up.at(-1).r.aSold)}`] : [];
+    X.rows.forEach((r,k)=>{ const j=r.i-i0; st.push(`${st.length?"L":"M"}${x(j)+bw/2},${yS(r.sold)}`); });
+    g+=`<path d="${st.join("")}" fill="none" stroke="var(--accent)" stroke-width="2" stroke-dasharray="2 3"/>`;
+    const e=X.rows[Math.floor(X.rows.length*0.55)]||X.rows.at(-1); g+=`<text class="val" x="${x(e.i-i0)+bw/2+6}" y="${yS(e.sold)+16}">修正計画 ${X.selloutI!=null?i2short(X.selloutI)+"完売":"残"+X.left+"戸"}</text>`; }
+  const every=Math.ceil(n/14); for(let j=0;j<n;j+=every) g+=`<text x="${x(j)+bw/2}" y="${H-m.b+16}" text-anchor="middle">${i2short(i0+j)}</text>`;
   document.getElementById("rvChart").innerHTML=g;
+}
+/* ===== 計画修正（振り返り画面）=====
+   S.revision = {target:"YYYY-MM", c:{年月:契約目標}, promo:{年月:販促費}}。実績を入力した最後の月の翌月から修正する。
+   入力していない月は当初計画（比べる計画のシナリオ）の値。必要来場・反響は実績の契約率・反響来場率で割り戻す目安 */
+function revisionData(D){
+  const {R,rows,lastI}=D, V=S.revision||{}, vc=V.c||{}, vp=V.promo||{};
+  const L= lastI!=null? rows.find(r=>r.i===lastI) : null;
+  const startI= lastI!=null? lastI+1 : R.rows[0].i;
+  const tgtI= validYm(V.target)? Math.max(startI,ym2i(V.target)) : Math.max(startI,R.tgtI);
+  const baseSold=L?L.aSold:0, basePromo=L?L.aCumPromo:0;
+  const yRate= L&&L.aCumVis>0&&L.aSold>0? L.aSold/L.aCumVis : (+S.scenarios[rvTab??S.activeScenario]?.yieldRate||0)/100;
+  const vRate= L&&L.aCumInq>0&&L.aCumVis>0? L.aCumVis/L.aCumInq : (+S.scenarios[rvTab??S.activeScenario]?.visitRate||0)/100;
+  const pAt=new Map(R.rows.map(r=>[r.i,r])), pLast=R.rows.at(-1);
+  const keys=[...Object.keys(vc),...Object.keys(vp)].filter(validYm).map(ym2i);
+  const endI=Math.min(startI+120,Math.max(pLast.i,tgtI,startI,...keys));
+  const out=[]; let sold=baseSold, promoCum=basePromo, selloutI= baseSold>=R.supply? lastI : null;
+  for(let i=startI;i<=endI&&selloutI==null;i++){
+    const ym=i2ym(i), p=pAt.get(i), pc=p?p.c:0, pp=p?p.promo:0;
+    const cSet=hasNum(vc,ym), pSet=hasNum(vp,ym);
+    const c=Math.min(R.supply-sold, Math.max(0,Math.round(cSet?+vc[ym]:pc)));
+    const promo= pSet? Math.max(0,+vp[ym]) : pp;
+    sold+=c; promoCum+=promo;
+    const vis= yRate>0? c/yRate : 0, inq= vRate>0? vis/vRate : 0;
+    out.push({i,ym,pc,c,cSet,cCapped:cSet&&+vc[ym]>c,pp,promo,pSet,sold,rate:sold/R.supply,promoCum,vis,inq,pSold:p?p.sold:(i>pLast.i?pLast.sold:0)});
+    if(sold>=R.supply) selloutI=i;
+  }
+  const has=Object.keys(vc).length+Object.keys(vp).length>0||validYm(V.target);
+  return {startI,tgtI,rows:out,selloutI,baseSold,basePromo,yRate,vRate,promoTotal:promoCum,left:R.supply-sold,has};
+}
+function renderRevision(D){
+  const el=document.getElementById("revBody"); if(!el) return;
+  if(!D){ el.innerHTML=""; return; }
+  const {R,lastI}=D, X=revisionData(D), V=S.revision||{};
+  document.getElementById("h-rev").textContent=`計画修正（${i2lbl(X.startI)}から）`;
+  const so=X.selloutI, d= so==null? null : so-X.tgtI, d0= so==null? null : so-R.tgtI;
+  const months=Math.max(1,(so??X.rows.at(-1)?.i??X.startI)-X.startI+1), stock=R.supply-X.baseSold;
+  const avgVis=X.rows.length? X.rows.reduce((a,r)=>a+r.vis,0)/X.rows.length : 0;
+  const k=[
+    ["修正後の完売予定", so==null?"完売しません":i2lbl(so), so==null? `表の最後の月で残り${X.left}戸。契約目標を見直してください` : `修正後の目標 ${i2lbl(X.tgtI)}　<span class="pill ${d>0?"bad":"good"}">${d>0?`${d}ヶ月遅れ`:d<0?`${-d}ヶ月前倒し`:"目標どおり"}</span>　当初目標 ${i2lbl(R.tgtI)}から${d0>0?`${d0}ヶ月後`:d0<0?`${-d0}ヶ月前`:"変更なし"}`],
+    ["月平均の契約目標", `${fmt(stock/months,1)}戸/月`, `残り${stock}戸を${i2lbl(X.startI)}から${so==null?"":"完売まで"}${months}ヶ月で<br>必要な来場 平均${fmt(avgVis,1)}組/月（目安：契約率 ${fmt(X.yRate*100,1)}%・反響来場率 ${fmt(X.vRate*100,1)}%${lastI!=null?"、実績の累計から":""}）`],
+    ["販促費（実績＋修正計画）", `${fmt(X.promoTotal)}万円`, `当初計画 ${fmt(R.promoTotal)}万円　<span class="pill ${X.promoTotal-R.promoTotal>0.5?"bad":"good"}">差 ${X.promoTotal-R.promoTotal>=0?"+":"−"}${fmt(Math.abs(X.promoTotal-R.promoTotal))}万円</span>　うち実績 ${fmt(X.basePromo)}万円`]
+  ];
+  const sgn=v=>(v>0?"+":v<0?"−":"±")+fmt(Math.abs(v));
+  const body=X.rows.map(r=>`<tr class="${r.i===X.tgtI?"tgt":""}"><td>${i2lbl(r.i)}</td>
+      <td class="num g">${r.pc}</td><td class="act${r.cSet?" set":""}"><input class="num" type="number" min="0" step="1" data-revc="${r.ym}" value="${r.c}" aria-label="${i2lbl(r.i)}の契約目標（修正）"${r.cCapped?' title="残戸数が上限のため減らしています"':""}></td>
+      <td class="num"><b>${r.sold}</b></td><td class="num">${r.pSold}</td><td class="num ${r.sold-r.pSold<0?"neg":r.sold-r.pSold>0?"pos":""}">${sgn(r.sold-r.pSold)}</td><td class="num">${fmt(r.rate*100,1)}%</td>
+      <td class="num g">${fmt(r.vis)}</td><td class="num">${fmt(r.inq)}</td>
+      <td class="num g">${fmt(r.pp)}</td><td class="act${r.pSet?" set":""}"><input class="num pr" type="number" min="0" step="10" data-revp="${r.ym}" value="${Math.round(r.promo)}" aria-label="${i2lbl(r.i)}の販促費（修正）"></td><td class="num">${fmt(r.promoCum)}</td></tr>`).join("");
+  el.innerHTML=`<div class="revbar">
+      <div class="field"><label for="revTarget">修正後の完売目標</label><input id="revTarget" type="month" data-revtarget="1" value="${validYm(V.target)?V.target:i2ym(Math.max(X.startI,R.tgtI))}" style="width:150px"></div>
+      <button type="button" id="revSpreadC">残戸数を完売目標まで均等に割り付け</button>
+      <button type="button" id="revSpreadP">販促費の残り予算を完売目標まで均等に割り付け</button>
+      <button type="button" id="revClear">修正を消す</button></div>
+    <div class="kpis" style="margin:12px 0 14px">${k.map(([a,b,c])=>`<div class="kpi"><span class="k">${a}</span><span class="v">${b}</span><span class="s">${c}</span></div>`).join("")}</div>
+    <div class="scroll tall"><table class="rvtbl revtbl"><thead>
+      <tr><th rowspan="2" style="vertical-align:bottom">年月</th><th colspan="6" class="g">契約（戸）</th><th colspan="2" class="g">必要な来場・反響（目安）</th><th colspan="3" class="g">販促費（万円）</th></tr>
+      <tr><th class="g">当初計画</th><th>修正目標</th><th>修正 累計</th><th>当初 累計</th><th>累計の差</th><th>修正 進捗率</th><th class="g">来場</th><th>反響</th><th class="g">当初計画</th><th>修正</th><th>修正 累計<br>(実績込み)</th></tr></thead>
+      <tbody>${body}</tbody></table></div>`;
+}
+function revSpread(kind){
+  const D=reviewData(rvTab??S.activeScenario); if(!D) return;
+  const X=revisionData(D), V=S.revision=S.revision||{target:"",c:{},promo:{}}; V.c=V.c||{}; V.promo=V.promo||{};
+  const n=X.tgtI-X.startI+1;
+  if(kind==="c"){ const stock=D.R.supply-X.baseSold;
+    for(let k=1;k<=n;k++) V.c[i2ym(X.startI+k-1)]=Math.round(stock*k/n)-Math.round(stock*(k-1)/n);
+    Object.keys(V.c).forEach(ym=>{ if(validYm(ym)&&ym2i(ym)>X.tgtI) delete V.c[ym]; });
+    toast(`残り${stock}戸を${i2lbl(X.startI)}〜${i2lbl(X.tgtI)}の${n}ヶ月に割り付けました`); }
+  else { const rest=Math.max(0,D.R.promoTotal-X.basePromo);
+    for(let k=0;k<n;k++) V.promo[i2ym(X.startI+k)]=Math.round(rest/n);
+    Object.keys(V.promo).forEach(ym=>{ if(validYm(ym)&&ym2i(ym)>X.tgtI) V.promo[ym]=0; });
+    toast(`販促費の残り ${fmt(rest)}万円を${n}ヶ月に割り付けました`); }
+  save(); renderReview();
+}
+function refocusAfter(fn){
+  setTimeout(()=>{ const f=document.activeElement, ds=f&&f.dataset? Object.entries(f.dataset) : [];
+    fn(); if(ds.length){ const n=document.querySelector(ds.map(([k,v])=>`[data-${k.replace(/[A-Z]/g,m=>"-"+m.toLowerCase())}="${v}"]`).join("")); if(n){ n.focus(); if(n.select) n.select(); } } },0);
 }
 /* 画面の切り替え（販売計画／月次の振り返り）。どちらを開いていたかだけ、この端末に覚えておく */
 let view="plan"; try{ if(localStorage.getItem("mansion-sales-sim-view")==="review") view="review"; }catch(_){}
@@ -1011,6 +1106,12 @@ function renderView(){
 /* ===== イベント ===== */
 document.addEventListener("change",e=>{
   const t=e.target;
+  if(t.dataset.revc||t.dataset.revp||t.dataset.revtarget){ // 計画修正
+    const V=S.revision=S.revision||{target:"",c:{},promo:{}}; V.c=V.c||{}; V.promo=V.promo||{};
+    if(t.dataset.revtarget){ V.target= validYm(t.value)? t.value : ""; }
+    else { const map=t.dataset.revc? V.c : V.promo, ym=t.dataset.revc||t.dataset.revp;
+      if(t.value===""||isNaN(+t.value)) delete map[ym]; else map[ym]= t.dataset.revc? Math.max(0,Math.round(+t.value)) : Math.max(0,+t.value); }
+    save(); refocusAfter(renderReview); return; }
   if(t.dataset.rym){ // 実績の入力（振り返り）
     const ym=t.dataset.rym, k=t.dataset.rk; S.actuals=S.actuals||{}; const a=S.actuals[ym]={...(S.actuals[ym]||{})};
     if(k==="memo"){ if(t.value.trim()) a.memo=t.value; else delete a.memo; }
@@ -1038,6 +1139,11 @@ document.addEventListener("click",e=>{
   const t=e.target.closest("button"); if(!t)return;
   if(t.dataset.view){ view=t.dataset.view; try{ localStorage.setItem("mansion-sales-sim-view",view); }catch(_){} renderView(); return; }
   if(t.dataset.rvtab!=null){ rvTab=+t.dataset.rvtab; renderReview(); return; }
+  if(t.id==="revSpreadC"){ revSpread("c"); return; }
+  if(t.id==="revSpreadP"){ revSpread("p"); return; }
+  if(t.id==="revClear"){ if(!(S.revision&&(Object.keys(S.revision.c||{}).length||Object.keys(S.revision.promo||{}).length||S.revision.target))){ toast("修正はありません"); return; }
+    if(t.dataset.armed!=="1"){ t.dataset.armed="1"; t.textContent="もう一度押すと消します"; setTimeout(()=>{ if(t.isConnected){ t.dataset.armed=""; t.textContent="修正を消す"; } },4000); return; }
+    S.revision={target:"",c:{},promo:{}}; save(); renderReview(); toast("計画修正を消し、当初計画に戻しました"); return; }
   if(t.id==="rvClear"){ if(!Object.keys(S.actuals||{}).length){ toast("消す実績はありません"); return; }
     if(t.dataset.armed!=="1"){ t.dataset.armed="1"; t.textContent="もう一度押すと消します"; setTimeout(()=>{ t.dataset.armed=""; t.textContent="実績をすべて消す"; },4000); return; }
     S.actuals={}; t.dataset.armed=""; t.textContent="実績をすべて消す"; save(); renderReview(); toast("実績をすべて消しました"); return; }
@@ -1158,12 +1264,28 @@ function reviewSheet(){
   ws["!freeze"]={xSplit:1,ySplit:3};
   return ws;
 }
+// 計画修正：実績の翌月からの修正計画（契約目標・販促費）と当初計画
+function revisionSheet(){
+  const k=rvTab??S.activeScenario, D=reviewData(k); if(!D) return null;
+  const X=revisionData(D); if(!X.has) return null;
+  const nm=S.scenarios[k]?.name||"";
+  const aoa=[[`計画修正（比べる当初計画：${nm}シナリオ）　${i2lbl(X.startI)}から　修正後の完売目標 ${i2lbl(X.tgtI)}　修正後の完売予定 ${X.selloutI==null?`完売せず（残り${X.left}戸）`:i2lbl(X.selloutI)}`],
+    [`販促費 合計（実績＋修正）${Math.round(X.promoTotal)}万円　当初計画 ${Math.round(D.R.promoTotal)}万円　必要来場・反響は契約率 ${fmt(X.yRate*100,1)}%・反響来場率 ${fmt(X.vRate*100,1)}%で割り戻した目安`],[],
+    ["年月","契約 当初計画","契約 修正目標","累計契約 修正","累計契約 当初","累計の差","進捗率 修正","必要来場（目安）","必要反響（目安）","販促費 当初計画(万円)","販促費 修正(万円)","販促費 修正累計・実績込み(万円)"],
+    ...X.rows.map(r=>[i2lbl(r.i),r.pc,r.c,r.sold,r.pSold,r.sold-r.pSold,+r.rate.toFixed(4),+r.vis.toFixed(1),+r.inq.toFixed(1),Math.round(r.pp),Math.round(r.promo),Math.round(r.promoCum)])];
+  const ws=XLSX.utils.aoa_to_sheet(aoa);
+  ws["!cols"]=[12,12,12,13,13,10,11,14,14,18,16,24].map(w=>({wch:w}));
+  for(let k2=5;k2<=aoa.length;k2++){ if(ws["G"+k2]) ws["G"+k2].z="0.0%"; ["J","K","L"].forEach(c=>{ if(ws[c+k2]) ws[c+k2].z="#,##0"; }); }
+  ws["!freeze"]={xSplit:1,ySplit:4};
+  return ws;
+}
 function buildXlsx(){
   const all=scenarioResults().filter(x=>x.R); if(!all.length) throw new Error("入力が不足しています");
   const R=all.find(x=>x.k===S.activeScenario)?.R||all[0].R;
   const wb=XLSX.utils.book_new(), used=new Set();
   XLSX.utils.book_append_sheet(wb,trendSheet(all,R),sheetName("契約推移",used));
   { const ws=reviewSheet(); if(ws) XLSX.utils.book_append_sheet(wb,ws,sheetName("振り返り（計画対実績）",used)); }
+  { const ws=revisionSheet(); if(ws) XLSX.utils.book_append_sheet(wb,ws,sheetName("計画修正",used)); }
   // 月次計画表：シナリオごとに1シート
   all.forEach(x=>XLSX.utils.book_append_sheet(wb,monthSheet(x.R),sheetName(`月次計画表_${x.c.name}`,used)));
   const ph=[["シナリオ","期","販売開始","戸数","平均価格(万円)","販売額(万円)","初月契約","初月契約率","期完売"]];
@@ -1326,14 +1448,17 @@ async function buildPptx(){
 
   /* ===== 振り返り（実績を入力しているときだけ）：計画対実績 ===== */
   { const k=rvTab??S.activeScenario, D=reviewData(k);
-    if(D&&D.lastI!=null){ const {R:Q,rows,lastI}=D, L=rows.find(r=>r.i===lastI), nm=S.scenarios[k]?.name||"";
+    if(D&&D.lastI!=null){ const {R:Q,lastI}=D, L=D.rows.find(r=>r.i===lastI), nm=S.scenarios[k]?.name||"", X=revisionData(D);
+      // 修正計画の月まで横軸を延ばす
+      const rows=[...D.rows]; if(X.has) X.rows.forEach(r=>{ if(r.i>rows.at(-1).i) rows.push({i:r.i,pl:{c:0,sold:Q.rows.at(-1).sold},ac:{},upTo:false}); });
+      const revAt=new Map(X.rows.map(r=>[r.i,r.sold]));
       sl=pptx.addSlide();
-      head(sl,`${safeName()}　月次の振り返り（計画対実績）`,`比べる計画 ${nm}シナリオ　実績 ${i2lbl(lastI)}まで　累計契約 実績${L.aSold}戸／計画${L.pl.sold}戸（差 ${L.aSold-L.pl.sold>=0?"+":""}${L.aSold-L.pl.sold}戸）　残戸数 ${Math.max(0,Q.supply-L.aSold)}戸`);
+      head(sl,`${safeName()}　月次の振り返り（計画対実績）`,`比べる計画 ${nm}シナリオ　実績 ${i2lbl(lastI)}まで　累計契約 実績${L.aSold}戸／計画${L.pl.sold}戸（差 ${L.aSold-L.pl.sold>=0?"+":""}${L.aSold-L.pl.sold}戸）　残戸数 ${Math.max(0,Q.supply-L.aSold)}戸`+(X.has?`　修正計画：完売予定 ${X.selloutI==null?"完売せず":i2lbl(X.selloutI)}（目標 ${i2lbl(X.tgtI)}）`:""));
       const labels=rows.map(r=>i2short(r.i));
       label(sl,"契約の計画と実績",0.4,1.12,4);
       sl.addChart([
         {type:pptx.ChartType.bar,data:[{name:"月間契約（計画）",labels,values:rows.map(r=>r.pl.c)},{name:"月間契約（実績）",labels,values:rows.map(r=>r.upTo?(r.ac.c||0):null)}],options:{chartColors:[C.pre,C.acc],barGapWidthPct:40,barGrouping:"clustered"}},
-        {type:pptx.ChartType.line,data:[{name:"累計契約（計画）",labels,values:rows.map(r=>r.pl.sold)},{name:"累計契約（実績）",labels,values:rows.map(r=>r.upTo?r.aSold:null)}],options:{chartColors:[C.mut,C.ink],lineSize:1.75,lineDataSymbol:"none",secondaryValAxis:true,secondaryCatAxis:true}}
+        {type:pptx.ChartType.line,data:[{name:"累計契約（計画）",labels,values:rows.map(r=>r.pl.sold)},{name:"累計契約（実績）",labels,values:rows.map(r=>r.upTo?r.aSold:null)},...(X.has?[{name:"累計契約（修正計画）",labels,values:rows.map(r=>r.i===lastI?L.aSold:(revAt.get(r.i)??null))}]:[])],options:{chartColors:[C.mut,C.ink,C.acc],lineSize:1.75,lineDataSymbol:"none",secondaryValAxis:true,secondaryCatAxis:true}}
       ],{x:0.3,y:1.3,w:12.73,h:2.55,fontFace:F,showLegend:true,legendPos:"t",legendFontSize:8,
         valAxes:[{valAxisMinVal:0,valAxisLabelFontSize:7},{valAxisMinVal:0,valAxisMaxVal:Q.supply,valGridLine:{style:"none"},valAxisLabelFontSize:7}],
         catAxes:[{catAxisLabelFontSize:7},{catAxisHidden:true}]});
