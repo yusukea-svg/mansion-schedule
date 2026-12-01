@@ -1358,24 +1358,15 @@ async function buildPptx(){
     sl.addShape(pptx.ShapeType.line,{x,y:gy-0.05,w:0,h:ly-gy+0.2,line:{color:C.ink,width:0.75,dashType:"dash"}});
     sl.addText(`${l} ${i2short(i)}`,{x:flip?x-1.03:x+0.03,y:ly,w:1,h:0.18,fontFace:F,fontSize:8,color:C.ink,align:flip?"right":"left",margin:0}); });
   // 左下：契約推移
-  const cy=Math.max(yy+0.15+kdMarks.length*0.18,3.9);
+  const cy=Math.max(yy+0.25+kdMarks.length*0.18,2.6);
   label(sl,"契約推移",LX,cy,3);
-  const labels=R.rows.map(r=>i2short(r.i));
-  sl.addChart([
-    {type:pptx.ChartType.bar,data: R.U? [{name:"月間契約数",labels,values:R.rows.map(r=>r.c-r.uc)},{name:"アンダー販売",labels,values:R.rows.map(r=>r.uc)}] : [{name:"月間契約数",labels,values:R.rows.map(r=>r.c)}],
-      options:{chartColors:[C.acc,C.und],barGapWidthPct:40,barGrouping:"stacked",showValue:true,dataLabelFormatCode:"#,##0;;;",dataLabelFontSize:6.5,dataLabelColor:C.ink,dataLabelPosition:"inEnd"}},
-    {type:pptx.ChartType.line,data:[{name:"累計契約率(%)",labels,values:R.rows.map(r=>+(r.rate*100).toFixed(1))},{name:"目標ペース(%)",labels,values:R.rows.map(r=>+(r.tgtCum/R.supply*100).toFixed(1))}],
-      options:{chartColors:[C.ink,C.tgt],lineSize:1.5,lineDataSymbol:"none",secondaryValAxis:true,secondaryCatAxis:true}}
-  ],{x:LX-0.1,y:cy+0.2,w:LW+0.2,h:7.2-cy-0.25-1.14,fontFace:F,showLegend:true,legendPos:"t",legendFontSize:8,
-    valAxes:[{valAxisMinVal:0,valAxisLabelFontSize:7},{valAxisMinVal:0,valAxisMaxVal:100,valGridLine:{style:"none"},valAxisLabelFontSize:7}],
-    catAxes:[{catAxisLabelFontSize:7},{catAxisHidden:true}]});
-  // 契約推移の下：反響・来場・契約の月次と累計（月が多い場合は間引き、最終月は必ず表示）
+  // 契約推移：表のみ（上段が累計、下段が月毎。月が多い場合は間引き、最終月は必ず表示）
   { const rs=R.rows, step=Math.ceil(rs.length/22), pickR=rs.filter((r,j)=>j%step===0||j===rs.length-1);
     const cw=(LW-0.7)/pickR.length, cell=(t,o={})=>({text:t,options:o}), cumO={fill:{color:C.bg2}};
     const hdr=[cell("年月",{color:C.mut,fill:{color:C.bg2}}),...pickR.map(r=>cell(i2short(r.i),{color:C.mut,fill:{color:C.bg2}}))];
     const line=(l,f,o={})=>[cell(l,{color:C.mut,...o}),...pickR.map(r=>cell(fmt(f(r)),o))];
     sl.addTable([hdr,line("反響（累計）",r=>r.cumInq,cumO),line("来場（累計）",r=>r.cumVis,cumO),line("契約（累計）",r=>r.sold,cumO),line("反響（月）",r=>r.inq),line("来場（月）",r=>r.vis),line("契約（月）",r=>r.c)],
-      {x:LX,y:7.2-1.1,w:LW,colW:[0.7,...pickR.map(()=>cw)],fontFace:F,fontSize:pickR.length>18?6:6.5,color:C.ink,rowH:0.155,align:"right",border:{type:"solid",color:C.line,pt:0.4},margin:0.01});
+      {x:LX,y:cy+0.28,w:LW,colW:[0.7,...pickR.map(()=>cw)],fontFace:F,fontSize:pickR.length>18?6.5:7.5,color:C.ink,rowH:Math.min(0.3,(7.1-cy-0.28)/7),align:"right",border:{type:"solid",color:C.line,pt:0.4},margin:0.01});
     if(step>1) sl.addText(`※${step}ヶ月ごとに表示（月の数はその月の値）`,{x:LX,y:7.22,w:4,h:0.16,fontFace:F,fontSize:6.5,color:C.mut,margin:0}); }
 
   // 右：主要指標
@@ -1411,31 +1402,21 @@ async function buildPptx(){
     sl=pptx.addSlide();
     head(sl,`${safeName()}　契約推移（シナリオ比較）`,`経過月数 1＝${i2lbl(i0)}　販売開始 ${i2lbl(R.saleI)}（${R.saleI-i0+1}ヶ月目）　完売目標 ${i2lbl(R.tgtI)}（${R.tgtI-i0+1}ヶ月目）`);
     const SCC=["A35A45","3C5A5E","5F86A8","8D8197"];
-    const labels=idx.map(j=>String(j+1));
-    const cumAt=(Q,j)=>{ const r=Q.rows.find(r=>r.i===i0+j); return r? r.sold : (i0+j>Q.rows.at(-1).i? Q.rows.at(-1).sold : 0); };
-    const tgt=j=>{ const i=i0+j; return i<R.saleI? (R.U?Math.min(R.U.units,cumAt(R,j)):0) : Math.round((R.U?R.U.units:0)+Math.min(1,(i-R.saleI+1)/(R.tgtI-R.saleI+1))*R.phaseSupply); };
-    label(sl,"月間契約数（戸）",0.4,1.1,4);
-    sl.addChart(pptx.ChartType.bar,all.map(x=>({name:x.c.name,labels,values:idx.map(j=>{ const r=x.R.rows.find(r=>r.i===i0+j); return r?r.c:0; })})),
-      {x:0.3,y:1.24,w:12.73,h:1.1,fontFace:F,barDir:"col",barGrouping:"clustered",barGapWidthPct:35,chartColors:all.map(x=>SCC[x.k%4]),showLegend:true,legendPos:"r",legendFontSize:8,
-       valAxisMinVal:0,valAxisLabelFontSize:7,catAxisLabelFontSize:7,showValue:N<=24,dataLabelFontSize:5.5,dataLabelFormatCode:"#,##0;;;",dataLabelPosition:"outEnd"});
-    label(sl,"累計契約数（戸）",0.4,2.36,4);
-    sl.addChart(pptx.ChartType.line,[...all.map(x=>({name:x.c.name,labels,values:idx.map(j=>cumAt(x.R,j))})),{name:"目標ペース",labels,values:idx.map(tgt)}],
-      {x:0.3,y:2.52,w:12.73,h:1.06,fontFace:F,chartColors:[...all.map(x=>SCC[x.k%4]),C.tgt],lineSize:1.75,lineDataSymbol:"none",showLegend:true,legendPos:"r",legendFontSize:8,
-       valAxisMinVal:0,valAxisLabelFontSize:7,catAxisLabelFontSize:7,showCatAxisTitle:true,catAxisTitle:"経過月数",catAxisTitleFontSize:7,catAxisTitleColor:C.mut});
-    // シナリオごとの表（間は1行あける）。月が多い場合は間引き、最終月は必ず表示
+    // シナリオごとの表のみ（間は少しあける）。完売月より後は空欄。月が多い場合は間引き、最終月は必ず表示
     const step=Math.ceil(N/36), pick=idx.filter(j=>j%step===0||j===N-1);
-    const cw=(12.53-1.25)/pick.length, cell=(t,o={})=>({text:t,options:o}), hd={color:C.mut,fill:{color:C.bg2}}, cumO={fill:{color:C.bg2}};
-    let y=3.62; const rh=0.115, fs=pick.length>30?5:pick.length>20?5.5:6;
-    all.forEach(x=>{ const Q=x.R, at=j=>Q.rows.find(r=>r.i===i0+j), last=Q.rows.at(-1), after=j=>i0+j>last.i, sm=schedMap(Q);
-      const mon=f=>pick.map(j=>cell(at(j)?fmt(f(at(j))):"")), cum=(f,o)=>pick.map(j=>cell(at(j)?fmt(f(at(j))):after(j)?fmt(f(last)):"",o));
+    const cw=(12.53-1.7)/pick.length, cell=(t,o={})=>({text:t,options:o}), hd={color:C.mut,fill:{color:C.bg2}}, cumO={fill:{color:C.bg2}};
+    let y=1.15; const rh=Math.min(0.24,6.05/(all.length*10.2)), fs=Math.min(rh>=0.18?7.5:6.5, pick.length>30?6:pick.length>20?6.5:7.5);
+    all.forEach(x=>{ const Q=x.R, at=j=>Q.rows.find(r=>r.i===i0+j), sm=schedMap(Q), so=j=>Q.selloutI!=null&&i0+j===Q.selloutI;
+      // 完売月は太字、完売月より後は空欄
+      const mon=f=>pick.map(j=>cell(at(j)?fmt(f(at(j))):"",so(j)?{bold:true}:{})), cum=(f,o)=>pick.map(j=>cell(at(j)?fmt(f(at(j))):"",so(j)?{...o,bold:true}:o));
       const rows=[
-        [cell(`${x.c.name}（${x.R.selloutI==null?"完売せず":`${x.R.selloutI-i0+1}ヶ月目に完売`}）`,{...hd,bold:true,color:SCC[x.k%4]}),...pick.map(j=>cell(String(j+1),hd))],
+        [cell(`${x.c.name}（${x.R.selloutI==null?"完売せず":`${i2short(x.R.selloutI)}・${x.R.selloutI-i0+1}ヶ月目に完売`}）`,{...hd,bold:true,color:SCC[x.k%4]}),...pick.map(j=>cell(String(j+1),so(j)?{...hd,bold:true,color:C.ink}:hd))],
         [cell("経過月数／年月",hd),...pick.map(j=>cell(i2short(i0+j),hd))],
-        [cell("スケジュール",{color:C.mut}),...pick.map(j=>cell((sm[i0+j]||[]).join("\n"),{fontSize:4.5,color:C.acc,align:"center",valign:"top"}))],
+        [cell("スケジュール",{color:C.mut}),...pick.map(j=>cell((sm[i0+j]||[]).join("\n"),{fontSize:Math.max(4.5,fs-2),color:C.acc,align:"center",valign:"top",bold:so(j)}))],
         [cell("反響（累計）",{color:C.mut,...cumO}),...cum(r=>r.cumInq,cumO)],[cell("来場（累計）",{color:C.mut,...cumO}),...cum(r=>r.cumVis,cumO)],[cell("契約（累計）",{color:C.mut,...cumO}),...cum(r=>r.sold,cumO)],
         [cell("反響（月）",{color:C.mut}),...mon(r=>r.inq)],[cell("来場（月）",{color:C.mut}),...mon(r=>r.vis)],[cell("契約（月）",{color:C.mut}),...mon(r=>r.c)]];
-      sl.addTable(rows,{x:0.4,y,w:12.53,colW:[1.25,...pick.map(()=>cw)],fontFace:F,fontSize:fs,color:C.ink,rowH:rows.map((_,k)=>k===2?rh*1.6:rh),align:"right",border:{type:"solid",color:C.line,pt:0.4},margin:0.01});
-      y+=(rows.length+0.6)*rh+rh; });
+      sl.addTable(rows,{x:0.4,y,w:12.53,colW:[1.7,...pick.map(()=>cw)],fontFace:F,fontSize:fs,color:C.ink,rowH:rows.map((_,k)=>k===2?rh*1.6:rh),align:"right",border:{type:"solid",color:C.line,pt:0.4},margin:0.01});
+      y+=(rows.length+0.6)*rh+rh*0.6; });
     if(step>1) sl.addText(`※表は${step}ヶ月ごとに表示（月の数はその月の値）`,{x:0.4,y:7.22,w:5,h:0.16,fontFace:F,fontSize:6.5,color:C.mut,margin:0}); }
 
   /* ===== 振り返り（実績を入力しているときだけ）：計画対実績 ===== */
