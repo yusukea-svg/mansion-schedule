@@ -158,11 +158,40 @@ svg text.val{fill:var(--fg);font-size:10px}
 .fderiv{display:grid;gap:2px;font-size:.74rem;color:var(--muted);margin:6px 0 4px}
 .fderiv b{color:var(--fg)}
 .linkbtn{border:0;background:none;padding:0;color:var(--accent);text-decoration:underline;font-size:.78rem}
-.projbar{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;margin:0 0 12px;font-size:.8rem}
-.projbar label{color:var(--muted);font-size:.76rem}
-.projbar select{width:auto;min-width:200px;max-width:100%;padding:4px 8px}
-.projbar .vsep{width:1px;height:20px;background:var(--line);margin:0 4px}
 .foot{color:var(--muted);font-size:.72rem;max-width:72em}
+/* プロジェクト欄：画面上部の色付き帯。いま開いている物件と追加・切り替えをひとまとめにする */
+.projbar{display:grid;gap:10px;margin:0;padding:12px 16px;background:var(--accent-soft);border:1px solid var(--line);border-left:4px solid var(--accent);font-size:.8rem}
+.projbar .pjhead{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline}
+.projbar .pjhead b{font-size:.92rem;letter-spacing:.04em;color:var(--fg)}
+.projbar .pjrow{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.projbar .pjsel{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;flex:1 1 280px;min-width:0}
+.projbar label{color:var(--fg);font-size:.78rem;font-weight:700}
+.projbar select{width:auto;flex:1 1 200px;min-width:0;max-width:420px;padding:6px 8px;font-weight:700;border-color:var(--accent)}
+.projbar .vsep{display:none}
+.projbar .pjfile{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;padding-top:8px;border-top:1px dashed var(--line)}
+.projbar .pjfile .hint{flex-basis:100%}
+button.add{background:var(--accent);color:var(--surface);border-color:var(--accent);font-weight:700}
+button.add:hover{opacity:.85;border-color:var(--accent)}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) button.add{color:var(--bg)}}
+:root[data-theme="dark"] button.add{color:var(--bg)}
+/* 左の入力欄：見出し・手順の番号・白い区画で、何を入れる場所かを示す */
+.inhead{display:grid;gap:2px;padding:12px 0 10px;border-bottom:2px solid var(--accent);margin-bottom:12px}
+.inhead h2{font-size:1rem;color:var(--accent)}
+.inhead .hint{font-size:.72rem}
+aside .tabs{margin-bottom:10px}
+aside .ki{gap:10px}
+aside fieldset{background:var(--surface);border:1px solid var(--line);padding:12px 12px 14px;gap:10px}
+aside fieldset+fieldset{border-top:1px solid var(--line);padding-top:12px}
+aside legend{float:left;width:100%;display:flex;gap:8px;align-items:center;font-size:.9rem;margin:0 0 2px;color:var(--fg)}
+aside legend+*{clear:both}
+.step{display:inline-grid;place-items:center;flex:none;width:22px;height:22px;border-radius:50%;background:var(--accent);color:var(--surface);font-size:.74rem;font-weight:700;letter-spacing:0;font-variant-numeric:tabular-nums}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .step{color:var(--bg)}}
+:root[data-theme="dark"] .step{color:var(--bg)}
+.lead{font-size:.72rem;color:var(--muted);line-height:1.5;margin:-4px 0 2px}
+aside .subtabs{width:100%}
+aside .subtabs button{flex:1}
+@media (min-width:961px){aside{max-height:calc(100vh - 24px);overflow-y:auto;overscroll-behavior:contain}}
+@media (max-width:960px){aside{padding:4px 12px 14px}}
 .view{display:grid;gap:28px;min-width:0}
 .viewtabs{margin:0 0 -14px;gap:0 24px;border-bottom:0}
 .viewtabs .tab{font-size:.88rem;padding:8px 0 6px}
@@ -206,18 +235,22 @@ svg text.val{fill:var(--fg);font-size:10px}
     </div>
   </header>
 
-  <div class="projbar" aria-label="プロジェクト">
-    <label for="projSel">プロジェクト</label>
-    <select id="projSel"></select>
-    <button type="button" id="pjNew">新規</button>
-    <button type="button" id="pjDup">複製</button>
-    <button type="button" id="pjDel">削除</button>
-    <span class="vsep" aria-hidden="true"></span>
-    <button type="button" id="pjExport">ファイルに書き出し</button>
-    <button type="button" id="pjImport">ファイルから読み込み</button>
-    <input type="file" id="pjFile" accept=".json,application/json" hidden>
-    <span class="hint" id="pjInfo"></span>
-  </div>
+  <section class="projbar" aria-labelledby="h-proj">
+    <div class="pjhead"><b id="h-proj">プロジェクト（物件）</b><span class="hint">物件ごとに計画を分けて保存できます。新しい物件は「＋ 新しいプロジェクトを追加」から。名前は「条件の入力」の「1 物件」→「物件名」で変えられます。</span></div>
+    <div class="pjrow">
+      <div class="pjsel"><label for="projSel">表示中のプロジェクト</label><select id="projSel"></select></div>
+      <button type="button" id="pjNew" class="add">＋ 新しいプロジェクトを追加</button>
+      <button type="button" id="pjDup">このプロジェクトを複製</button>
+      <button type="button" id="pjDel">削除</button>
+    </div>
+    <div class="pjfile">
+      <span class="hint">ほかの端末・ほかの人との受け渡し（設定ファイル .json）</span>
+      <button type="button" id="pjExport">ファイルに書き出し</button>
+      <button type="button" id="pjImport">ファイルから読み込み</button>
+      <input type="file" id="pjFile" accept=".json,application/json" hidden>
+      <span class="hint" id="pjInfo" style="flex-basis:auto"></span>
+    </div>
+  </section>
 
   <details class="privacy" id="privacy">
     <summary><b>入力データの取り扱い</b>入力した数値はこの端末のブラウザ内だけに保存され、外部には送信されません。管理者も閲覧できません。</summary>
@@ -244,7 +277,8 @@ svg text.val{fill:var(--fg);font-size:10px}
   </section>
 
   <div class="grid">
-    <aside>
+    <aside aria-labelledby="h-in">
+      <div class="inhead"><h2 id="h-in">条件の入力</h2><span class="hint">上から順に入力します。入れた値で右側（スマホでは下）の結果がすぐ計算し直されます。</span></div>
       <div class="tabs" role="tablist" id="tabs"></div>
       <div class="panel" id="inputs"></div>
     </aside>
@@ -559,7 +593,7 @@ function renderInputs(){
     const diff=sumU-S.project.units;
     el.innerHTML=subTabs()+`
     <div class="ki">
-      <fieldset><legend>物件</legend>
+      <fieldset><legend><span class="step">1</span>物件</legend><p class="lead">物件名・戸数・広さ・単価</p>
         <div class="fields">
           <div class="field full"><label for="f-project.name">物件名</label><input id="f-project.name" data-path="project.name" type="text" value="${esc(S.project.name)}"></div>
           ${numField("総戸数","project.units","戸",{step:1})}
@@ -568,7 +602,7 @@ function renderInputs(){
           <div class="field full derived"><span class="hint">平均販売価格（自動計算）</span><span class="num"><b>${fmt(unitPrice(S.project))}</b> 万円　<span class="hint">${fmt(S.project.area/TSUBO,2)}坪 × ${fmt(S.project.tsubo)}万円</span></span></div>
         </div>
       </fieldset>
-      <fieldset><legend>スケジュール</legend>
+      <fieldset><legend><span class="step">2</span>スケジュール</legend><p class="lead">広告・販売の開始から引渡しまでの年月</p>
         <label class="check"><input type="checkbox" id="f-under.on" data-path="under.on" ${S.under.on?"checked":""}> アンダー販売を計画に含める</label>
         ${S.under.on?`<div class="fields subbox">
           ${ymField("アンダー販売 開始","under.start")}
@@ -586,7 +620,7 @@ function renderInputs(){
         </div>
         ${schedWarn()}
       </fieldset>
-      <fieldset><legend>期分け</legend>
+      <fieldset><legend><span class="step">3</span>期分け</legend><p class="lead">何期に分けて、各期に何戸売り出すか</p>
         <div class="scroll"><table class="ptable"><thead><tr><th>期</th><th>販売開始</th><th>戸数</th><th></th></tr></thead><tbody>
         ${S.phases.map((p,k)=>`<tr>
           <td><input aria-label="期名" data-ph="${k}" data-k="name" type="text" value="${esc(p.name)}" style="width:58px"></td>
@@ -599,7 +633,7 @@ function renderInputs(){
         <span class="hint">合計 <b class="num">${sumU}</b> 戸${S.under.on?"（アンダー販売を含む）":""}</span>
         ${diff?`<span class="warn">総戸数と ${diff>0?"+":""}${diff} 戸ずれています（試算は期の合計で行います）</span>`:""}</div>
       </fieldset>
-      <fieldset><legend>販促費</legend>
+      <fieldset><legend><span class="step">4</span>販促費</legend><p class="lead">広告などにかける費用の決め方</p>
         <div class="fields">
           <div class="field full"><span class="hint">販促費の基準</span>
             <div class="radios"><label class="check"><input type="radio" name="admode" data-path="sales.adMode" value="rate" ${S.sales.adMode!=="perUnit"?"checked":""}> 販売額に対する率</label>
@@ -611,7 +645,7 @@ function renderInputs(){
             <span class="hint">流動費は計画値を上限に固定し、月ごとに按分します。<button type="button" class="linkbtn" data-sub="fixed">固定費の内訳を入力する</button></span></div>`; })()}
         </div>
       </fieldset>
-      <fieldset><legend>シナリオ</legend>
+      <fieldset><legend><span class="step">5</span>シナリオ</legend><p class="lead">悲観・標準・楽観の来場数と契約率</p>
         <h3 class="subh">第1期（販売目標から逆算）</h3>
         <div class="scroll"><table class="ptable sctable"><thead><tr><th>表示</th><th>名前</th><th>販売目標<br>戸</th><th>反響<br>来場率%</th><th>契約率<br>(歩留)%</th></tr></thead><tbody>
         ${S.scenarios.map((c,k)=>`<tr><td><input type="radio" name="scsel" data-scsel="${k}" aria-label="${esc(c.name)}を表示" ${k===S.activeScenario?"checked":""}></td>
@@ -658,7 +692,7 @@ function promoPlan(){
 }
 function fixedPanel(){
   const pp=promoPlan(), sum=S.fixedItems.reduce((a,f)=>a+(+f.share||0),0);
-  return `<div class="ki"><fieldset><legend>固定費の内訳</legend>
+  return `<div class="ki"><fieldset><legend><span class="step">4</span>販促費：固定費の内訳</legend>
     <div class="hint">固定費 <b class="num">${oku(pp.fixB)}</b>（販促費 ${oku(pp.budget)} − 流動費 ${oku(pp.varB)}）を、項目ごとの割合で分けます。計上の時期は月次計画表の「固定費」に反映します。</div>
     <div>${S.fixedItems.map((f,k)=>`<div class="fxitem">
       <div class="fxrow"><input type="text" data-fx="${k}" data-k="name" value="${esc(f.name)}" aria-label="項目名"><button type="button" data-fxdel="${k}" aria-label="${esc(f.name)}を削除">×</button></div>
